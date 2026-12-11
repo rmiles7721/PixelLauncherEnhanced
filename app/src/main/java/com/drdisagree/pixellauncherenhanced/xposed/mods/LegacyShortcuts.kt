@@ -80,20 +80,23 @@ class LegacyShortcuts(context: Context) : ModPack(context) {
 
     // 1. Accept legacy results when a shortcut is created from the widget picker.
     private fun hookShortcutCreation() {
-        findClass("com.android.launcher3.Launcher", suppressError = true)
-            .hookMethod("completeAddShortcut")
-            .suppressError()
-            .runAround(
-                before = { param ->
-                    val data = param.args.firstOrNull() as? Intent
-                    val isLegacy = data != null &&
-                            data.getParcelableExtra<LauncherApps.PinItemRequest>(LauncherApps.EXTRA_PIN_ITEM_REQUEST) == null &&
-                            data.getParcelableExtra<Intent>(Intent.EXTRA_SHORTCUT_INTENT) != null
-                    Log.i(TAG, "completeAddShortcut legacy=$isLegacy data=${describe(data)}")
-                    pendingLegacyResult.set(if (isLegacy) data else null)
-                },
-                after = { pendingLegacyResult.set(null) }
-            )
+        // Pixel Launcher passes the CREATE_SHORTCUT result from handleActivityResult straight to
+        // PinRequestHelper (completeAddShortcut is not always on the path), so flag it here.
+        val launcher = findClass("com.android.launcher3.Launcher", suppressError = true)
+        listOf("onActivityResult", "handleActivityResult", "completeAddShortcut").forEach { name ->
+            launcher.hookMethod(name)
+                .suppressError()
+                .runAround(
+                    before = { param ->
+                        val data = param.args.firstOrNull { it is Intent } as? Intent
+                        if (data != null && isLegacyResult(data)) {
+                            Log.i(TAG, "$name: legacy shortcut result ${describe(data)}")
+                            pendingLegacyResult.set(data)
+                        }
+                    },
+                    after = { if (name == "onActivityResult") pendingLegacyResult.set(null) }
+                )
+        }
 
         findClass("com.android.launcher3.pm.PinRequestHelper", suppressError = true)
             .hookMethod("createWorkspaceItemFromPinItemRequest")
@@ -103,11 +106,16 @@ class LegacyShortcuts(context: Context) : ModPack(context) {
                 if (param.result != null) return@runAfter
                 val data = pendingLegacyResult.get() ?: return@runAfter
                 val context = param.args.firstOrNull() as? Context ?: mContext
+                pendingLegacyResult.set(null)
                 runCatching { buildLegacyItem(context, data) }
                     .onSuccess { Log.i(TAG, "legacy item built: $it"); param.result = it }
                     .onFailure { Log.e(TAG, "Legacy shortcut not created", it); log(TAG, "Legacy shortcut not created: $it") }
             }
     }
+
+    private fun isLegacyResult(data: Intent): Boolean =
+        data.getParcelableExtra<LauncherApps.PinItemRequest>(LauncherApps.EXTRA_PIN_ITEM_REQUEST) == null &&
+                data.getParcelableExtra<Intent>(Intent.EXTRA_SHORTCUT_INTENT) != null
 
     private fun buildLegacyItem(context: Context, data: Intent): Any? {
         val target = data.getParcelableExtra<Intent>(Intent.EXTRA_SHORTCUT_INTENT) ?: return null
