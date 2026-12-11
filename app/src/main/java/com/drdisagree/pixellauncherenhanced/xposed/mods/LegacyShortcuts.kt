@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Process
+import android.util.Log
 import com.drdisagree.pixellauncherenhanced.xposed.core.LoadedPackage
 import com.drdisagree.pixellauncherenhanced.xposed.core.ModPack
 import com.drdisagree.pixellauncherenhanced.xposed.hook.findClass
@@ -35,8 +36,46 @@ class LegacyShortcuts(context: Context) : ModPack(context) {
     override fun updatePrefs(vararg key: String) {}
 
     override fun handleLoadPackage(loadedPackage: LoadedPackage) {
+        reportHookTargets()
+        hookDiagnostics()
         hookShortcutCreation()
         hookShortcutInflation()
+    }
+
+    // Diagnostics: report which Launcher3 methods exist in this Pixel Launcher build.
+    private fun reportHookTargets() {
+        val targets = mapOf(
+            "com.android.launcher3.Launcher" to listOf("completeAddShortcut", "onActivityResult", "handleActivityResult", "completeAdd"),
+            "com.android.launcher3.pm.PinRequestHelper" to listOf("createWorkspaceItemFromPinItemRequest"),
+            "com.android.launcher3.util.ItemInflater" to listOf("inflateItem", "createShortcut"),
+            "com.android.launcher3.proxy.StartActivityParams" to listOf("deliverResult")
+        )
+        targets.forEach { (cls, methods) ->
+            val c = findClass(cls, suppressError = true)
+            if (c == null) {
+                Log.i(TAG, "class missing: $cls")
+            } else {
+                val found = c.declaredMethods.map { it.name }.toSet()
+                methods.forEach { m -> Log.i(TAG, "$cls.$m ${if (m in found) "FOUND" else "MISSING"}") }
+            }
+        }
+    }
+
+    private fun describe(intent: Intent?): String =
+        if (intent == null) "null" else "action=${intent.action} extras=${intent.extras?.keySet()}"
+
+    private fun hookDiagnostics() {
+        val launcher = findClass("com.android.launcher3.Launcher", suppressError = true)
+        listOf("onActivityResult", "handleActivityResult").forEach { name ->
+            launcher.hookMethod(name).suppressError().runBefore { param ->
+                val a = param.args
+                Log.i(TAG, "$name req=${a.getOrNull(0)} res=${a.getOrNull(1)} data=${describe(a.getOrNull(2) as? Intent)} pending=${runCatching { param.thisObject.getField("mPendingRequestArgs") }.getOrNull()}")
+            }
+        }
+        findClass("com.android.launcher3.proxy.StartActivityParams", suppressError = true)
+            .hookMethod("deliverResult").suppressError().runBefore { param ->
+                Log.i(TAG, "deliverResult res=${param.args.getOrNull(1)} data=${describe(param.args.getOrNull(2) as? Intent)}")
+            }
     }
 
     // 1. Accept legacy results when a shortcut is created from the widget picker.
@@ -50,6 +89,7 @@ class LegacyShortcuts(context: Context) : ModPack(context) {
                     val isLegacy = data != null &&
                             data.getParcelableExtra<LauncherApps.PinItemRequest>(LauncherApps.EXTRA_PIN_ITEM_REQUEST) == null &&
                             data.getParcelableExtra<Intent>(Intent.EXTRA_SHORTCUT_INTENT) != null
+                    Log.i(TAG, "completeAddShortcut legacy=$isLegacy data=${describe(data)}")
                     pendingLegacyResult.set(if (isLegacy) data else null)
                 },
                 after = { pendingLegacyResult.set(null) }
@@ -59,12 +99,13 @@ class LegacyShortcuts(context: Context) : ModPack(context) {
             .hookMethod("createWorkspaceItemFromPinItemRequest")
             .suppressError()
             .runAfter { param ->
+                Log.i(TAG, "createWorkspaceItemFromPinItemRequest result=${param.result} pendingLegacy=${pendingLegacyResult.get() != null}")
                 if (param.result != null) return@runAfter
                 val data = pendingLegacyResult.get() ?: return@runAfter
                 val context = param.args.firstOrNull() as? Context ?: mContext
                 runCatching { buildLegacyItem(context, data) }
-                    .onSuccess { param.result = it }
-                    .onFailure { log(TAG, "Legacy shortcut not created: $it") }
+                    .onSuccess { Log.i(TAG, "legacy item built: $it"); param.result = it }
+                    .onFailure { Log.e(TAG, "Legacy shortcut not created", it); log(TAG, "Legacy shortcut not created: $it") }
             }
     }
 
@@ -135,7 +176,7 @@ class LegacyShortcuts(context: Context) : ModPack(context) {
     }
 
     companion object {
-        private const val TAG = "PLE LegacyShortcuts"
+        private const val TAG = "PLELegacy"
         private const val ITEM_TYPE_APPLICATION = 0
         private const val ITEM_TYPE_SHORTCUT = 1
         private const val KEY_RESTORE_TYPE = "pleLegacyShortcutType"
