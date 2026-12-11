@@ -17,6 +17,7 @@ import com.drdisagree.pixellauncherenhanced.xposed.mods.RecentsMemInfo
 import com.drdisagree.pixellauncherenhanced.xposed.mods.RecentsStyles
 import com.drdisagree.pixellauncherenhanced.xposed.mods.WallpaperDim
 import com.drdisagree.pixellauncherenhanced.xposed.mods.WidgetResize
+import com.drdisagree.pixellauncherenhanced.xposed.mods.LegacyShortcuts
 import com.drdisagree.pixellauncherenhanced.xposed.mods.ClearAllButton
 import com.drdisagree.pixellauncherenhanced.xposed.mods.PageIndicator
 import com.drdisagree.pixellauncherenhanced.xposed.mods.DarkStatusbar
@@ -77,6 +78,7 @@ object EntryList {
         EndlessPages::class.java,
         PageTransitions::class.java,
         WidgetResize::class.java,
+        LegacyShortcuts::class.java,
         DrawerSearchbar::class.java,
         DrawerScrollbar::class.java,
         DrawerHandle::class.java,
