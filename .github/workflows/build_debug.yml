@@ -34,7 +34,6 @@ jobs:
         run: chmod +x gradlew
 
       - name: Write sign info
-        if: github.repository == 'Mahmud0808/PixelLauncherEnhanced'
         run: |
           if [ ! -z "${{ secrets.KEYSTORE }}" ]; then
             echo storePassword='${{ secrets.KEYSTORE_PASSWORD }}' >> keystore.properties
