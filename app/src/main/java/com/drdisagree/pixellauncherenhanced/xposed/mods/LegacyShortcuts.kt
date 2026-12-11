@@ -38,8 +38,32 @@ class LegacyShortcuts(context: Context) : ModPack(context) {
     override fun handleLoadPackage(loadedPackage: LoadedPackage) {
         reportHookTargets()
         hookDiagnostics()
+        hookDirectConfigLaunch()
         hookShortcutCreation()
         hookShortcutInflation()
+    }
+
+    // Quickstep starts shortcut config activities through ProxyActivityStarter in a separate task.
+    // When the launcher resumes while that request is pending (handlePendingActivityRequest) it
+    // reports RESULT_CANCELED and clears the proxy task, killing the config app mid-flow
+    // (Tasker then shows "Data blocked..."). Start CREATE_SHORTCUT activities directly instead,
+    // like Launcher3 without Quickstep (and Nova) do.
+    private fun hookDirectConfigLaunch() {
+        findClass("com.android.launcher3.uioverrides.QuickstepLauncher", suppressError = true)
+            .hookMethod("startActivityForResult")
+            .suppressError()
+            .runBefore { param ->
+                val intent = param.args.getOrNull(0) as? Intent ?: return@runBefore
+                val requestCode = param.args.getOrNull(1) as? Int ?: return@runBefore
+                if (intent.action != Intent.ACTION_CREATE_SHORTCUT || requestCode == -1) return@runBefore
+                val activity = param.thisObject as? android.app.Activity ?: return@runBefore
+                val options = param.args.getOrNull(2) as? android.os.Bundle
+                runCatching {
+                    val started = activity.startActivityIfNeeded(intent, requestCode, options)
+                    Log.i(TAG, "CREATE_SHORTCUT started directly (started=$started) ${describe(intent)}")
+                    param.result = null
+                }.onFailure { Log.e(TAG, "direct CREATE_SHORTCUT launch failed, using proxy", it) }
+            }
     }
 
     // Diagnostics: report which Launcher3 methods exist in this Pixel Launcher build.
