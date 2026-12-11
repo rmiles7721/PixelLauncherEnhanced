@@ -65,13 +65,6 @@ class LegacyShortcuts(context: Context) : ModPack(context) {
         if (intent == null) "null" else "action=${intent.action} extras=${intent.extras?.keySet()}"
 
     private fun hookDiagnostics() {
-        val launcher = findClass("com.android.launcher3.Launcher", suppressError = true)
-        listOf("onActivityResult", "handleActivityResult").forEach { name ->
-            launcher.hookMethod(name).suppressError().runBefore { param ->
-                val a = param.args
-                Log.i(TAG, "$name req=${a.getOrNull(0)} res=${a.getOrNull(1)} data=${describe(a.getOrNull(2) as? Intent)} pending=${runCatching { param.thisObject.getField("mPendingRequestArgs") }.getOrNull()}")
-            }
-        }
         findClass("com.android.launcher3.proxy.StartActivityParams", suppressError = true)
             .hookMethod("deliverResult").suppressError().runBefore { param ->
                 Log.i(TAG, "deliverResult res=${param.args.getOrNull(1)} data=${describe(param.args.getOrNull(2) as? Intent)}")
@@ -89,6 +82,7 @@ class LegacyShortcuts(context: Context) : ModPack(context) {
                 .runAround(
                     before = { param ->
                         val data = param.args.firstOrNull { it is Intent } as? Intent
+                        Log.i(TAG, "$name args=${param.args.map { if (it is Intent) describe(it) else it?.javaClass?.simpleName ?: "null" }} res=${param.args.getOrNull(1)}")
                         if (data != null && isLegacyResult(data)) {
                             Log.i(TAG, "$name: legacy shortcut result ${describe(data)}")
                             pendingLegacyResult.set(data)
