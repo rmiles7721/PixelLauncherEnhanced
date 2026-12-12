@@ -60,16 +60,8 @@ class RootProviderProxy : Service() {
 
         @Throws(RemoteException::class)
         private fun ensureSecurity(uid: Int) {
+            if (com.drdisagree.pixellauncherenhanced.utils.ScopeUids.matches(this@RootProviderProxy, uid, rootAllowedPacks)) return
             val callers = packageManager.getPackagesForUid(uid)?.toList()
-                ?: listOfNotNull(packageManager.getNameForUid(uid)?.substringBefore(':'))
-            if (callers.any { it in rootAllowedPacks }) return
-
-            // Caller packages can be hidden from this app (e.g. by app-list hiding modules);
-            // fall back to matching the allowed packages' UIDs directly.
-            val allowedByUid = rootAllowedPacks.any { allowed ->
-                runCatching { packageManager.getPackageUid(allowed, 0) == uid }.getOrDefault(false)
-            }
-            if (allowedByUid) return
 
             android.util.Log.w("NovaGlass", "root proxy refused uid=$uid callers=$callers")
             throw RemoteException("$packageName is not allowed to use root commands")

@@ -69,6 +69,7 @@ class NovaDockGlass(context: Context) : ModPack(context) {
                 paddingBottomDp = getSliderInt(DOCK_BLUR_PADDING_BOTTOM, DEFAULT_PADDING)
                 style = GlassTarget.DOCK.readStyle(this::getSliderInt, this::getInt)
             }
+            Log.i(TAG, "prefs: background=$enabled/$liquid blur=$blurDp tint=$tintPercent corner=$cornerDp margin=$marginDp pad=$paddingTopDp/$paddingBottomDp style=$style")
         }.onFailure { Log.w(TAG, "using default dock glass settings: $it") }
     }
 
@@ -90,6 +91,7 @@ class NovaDockGlass(context: Context) : ModPack(context) {
     private fun drawGlass(hotseat: ViewGroup, canvas: Canvas) {
         val density = hotseat.resources.displayMetrics.density
         if (!iconBounds(hotseat, rect)) return
+        val iconRect = if (logCount < 6) RectF(rect) else null
 
         // Vertical: icon row plus padding, never below the navigation bar.
         rect.top -= paddingTopDp * density
@@ -117,7 +119,7 @@ class NovaDockGlass(context: Context) : ModPack(context) {
         )
         if (logCount < 6 && drawn != lastDrawn) {
             logCount++
-            Log.i(TAG, "dock glass drawn=$drawn rect=$rect blur=$blurDp tint=$tintPercent corner=$cornerDp liquid=$liquid")
+            Log.i(TAG, "dock glass drawn=$drawn icons=$iconRect rect=$rect navLimit=$navLimit hotseat=${hotseat.width}x${hotseat.height} blur=$blurDp tint=$tintPercent corner=$cornerDp liquid=$liquid refraction=${style.refraction} | ${WallpaperGlass.debugState()}")
         }
         lastDrawn = drawn
     }
@@ -159,7 +161,12 @@ class NovaDockGlass(context: Context) : ModPack(context) {
     }
 
     private fun navigationBarTop(hotseat: View): Float {
-        val navBottom = hotseat.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
+        val insets = hotseat.rootWindowInsets
+        val navBottom = maxOf(
+            insets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0,
+            insets?.getInsets(WindowInsets.Type.mandatorySystemGestures())?.bottom ?: 0,
+            (MIN_BOTTOM_GAP_DP * hotseat.resources.displayMetrics.density).toInt()
+        )
         hotseat.getLocationInWindow(location)
         return (hotseat.rootView.height - navBottom - location[1]).toFloat() + hotseat.scrollY
     }
@@ -182,6 +189,7 @@ class NovaDockGlass(context: Context) : ModPack(context) {
     companion object {
         private const val TAG = "NovaGlass"
         private const val MAX_DEPTH = 3
+        private const val MIN_BOTTOM_GAP_DP = 8f
         private const val DEFAULT_BLUR = 5
         private const val DEFAULT_TINT = 40
         private const val DEFAULT_CORNER = 28

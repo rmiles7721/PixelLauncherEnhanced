@@ -64,7 +64,7 @@ class ModulePrefsProvider : ContentProvider() {
         val uid = Binder.getCallingUid()
         if (uid == Process.myUid()) return true
         val scope = context.resources.getStringArray(R.array.module_scope)
-        return context.packageManager.getPackagesForUid(uid).orEmpty().any { it in scope }
+        return com.drdisagree.pixellauncherenhanced.utils.ScopeUids.matches(context, uid, scope.toList())
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
