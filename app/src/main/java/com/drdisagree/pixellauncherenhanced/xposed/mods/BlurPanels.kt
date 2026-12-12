@@ -191,6 +191,7 @@ class BlurPanels(context: Context) : ModPack(context) {
             widgetStyle = GlassTarget.WIDGETS.readStyle(this::getSliderInt, this::getInt)
             widgetGlass = widgetEnabled
             widgetClearBackground = widgetEnabled || getBoolean(WIDGET_CLEAR_BACKGROUND, false)
+            novaLog("widget prefs: background=$widgetBackground blur=$widgetBlurRadius tint=$widgetBlurTint")
             val searchBackground = PanelBackground.supported(getString(SEARCH_BAR_BACKGROUND, BACKGROUND_OFF))
             val searchEnabled = searchBackground != BACKGROUND_OFF
             searchBlurRadius = if (searchEnabled) getSliderInt(SEARCH_BAR_BLUR_RADIUS, DEFAULT_BLUR) else 0
@@ -1044,6 +1045,7 @@ class BlurPanels(context: Context) : ModPack(context) {
 
     private fun ViewGroup.installWidgetPanel() {
         if (background is BlurPanelDrawable) return
+        novaLog("widget panel installed on ${javaClass.name} provider=${(this as? android.appwidget.AppWidgetHostView)?.appWidgetInfo?.provider?.flattenToShortString()} bg=${background?.javaClass?.simpleName}")
         hosts.add(this)
 
         background = BlurPanelDrawable(background, onShown = { panel().refreshSoon() }) { canvas ->
@@ -1054,13 +1056,14 @@ class BlurPanels(context: Context) : ModPack(context) {
     }
 
     private fun ViewGroup.drawWidgetPanel(canvas: Canvas, shadows: MutableList<WidgetShadow>) {
-        if (isSkippedSearchBar()) return
+        if (isSkippedSearchBar()) { novaLog("widget skipped as search bar: ${javaClass.name}"); return }
         val blurRadius = panelBlur()
         val blurTint = panelTint()
         val liquid = panelLiquid()
-        if (!panelGlass()) return
+        if (!panelGlass()) { novaLog("widget glass off (widgetGlass=$widgetGlass)"); return }
 
         val targets = panelTargets()
+        novaLog("widget draw ${(this as? android.appwidget.AppWidgetHostView)?.appWidgetInfo?.provider?.shortClassName} ${width}x$height targets=${targets.map { "${it.javaClass.simpleName} ${it.width}x${it.height} bg=${it.background?.javaClass?.simpleName}" }} liquid=$liquid blur=$blurRadius")
         if (targets.isEmpty()) {
             if ((getExtraFieldSilently(PANEL_TARGET) as? List<*>)?.isNotEmpty() == true) panel().waitForContent()
             return
@@ -1499,6 +1502,13 @@ class BlurPanels(context: Context) : ModPack(context) {
     private fun View.panelGlass(): Boolean = if (isHotseatSearchBar()) searchGlass else widgetGlass
 
     private fun View.panelClear(): Boolean = if (isHotseatSearchBar()) searchGlass else widgetClearBackground
+
+    private var novaLogCount = 0
+    private fun novaLog(message: String) {
+        if (mContext.packageName != NOVA_LAUNCHER_PACKAGE || novaLogCount >= 60) return
+        novaLogCount++
+        android.util.Log.i("NovaGlass", message)
+    }
 
     private fun View.isSearchBar(): Boolean {
         return ResourceIds.entryName(resources, id)?.startsWith("search_container") == true
