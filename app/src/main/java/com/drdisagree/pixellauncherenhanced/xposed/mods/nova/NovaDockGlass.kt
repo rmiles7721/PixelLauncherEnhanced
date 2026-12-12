@@ -38,6 +38,7 @@ import com.drdisagree.pixellauncherenhanced.xposed.prefs.XPrefs.Xprefs
 class NovaDockGlass(context: Context) : ModPack(context) {
 
     private val rect = RectF()
+    private val hosts: MutableSet<View> = java.util.Collections.newSetFromMap(java.util.WeakHashMap())
     private val location = IntArray(2)
     private var logCount = 0
     private var lastDrawn: Boolean? = null
@@ -71,6 +72,8 @@ class NovaDockGlass(context: Context) : ModPack(context) {
             }
             Log.i(TAG, "prefs: background=$enabled/$liquid blur=$blurDp tint=$tintPercent corner=$cornerDp margin=$marginDp pad=$paddingTopDp/$paddingBottomDp style=$style")
         }.onFailure { Log.w(TAG, "using default dock glass settings: $it") }
+        // Apply slider changes immediately.
+        hosts.toList().forEach { it.post { it.invalidate() } }
     }
 
     override fun handleLoadPackage(loadedPackage: LoadedPackage) {
@@ -80,8 +83,9 @@ class NovaDockGlass(context: Context) : ModPack(context) {
         hotseat.hookMethod("dispatchDraw")
             .suppressError()
             .runBefore { param ->
-                if (!enabled) return@runBefore
                 val view = param.thisObject as? ViewGroup ?: return@runBefore
+                hosts.add(view)
+                if (!enabled) return@runBefore
                 val canvas = param.args.firstOrNull() as? Canvas ?: return@runBefore
                 runCatching { drawGlass(view, canvas) }
                     .onFailure { if (logCount++ < 3) Log.e(TAG, "dock glass failed", it) }
