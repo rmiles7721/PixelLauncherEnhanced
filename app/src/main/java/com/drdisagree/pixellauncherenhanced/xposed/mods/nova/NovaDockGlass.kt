@@ -94,10 +94,14 @@ class NovaDockGlass(context: Context) : ModPack(context) {
         val iconRect = if (logCount < 6) RectF(rect) else null
 
         // Vertical: icon row plus padding, never below the navigation bar.
-        rect.top -= paddingTopDp * density
-        rect.bottom += paddingBottomDp * density
         val navLimit = navigationBarTop(hotseat)
-        if (rect.bottom > navLimit) rect.bottom = navLimit
+        // Keep the icons centred: if there isn't room for the full bottom padding
+        // above the screen edge, shrink the top padding by the same amount.
+        val wantBottom = paddingBottomDp * density
+        val roomBelow = (navLimit - rect.bottom).coerceAtLeast(0f)
+        val cut = (wantBottom - roomBelow).coerceAtLeast(0f)
+        rect.bottom += wantBottom - cut
+        rect.top -= (paddingTopDp * density - cut).coerceAtLeast(MIN_PAD_DP * density)
 
         // Horizontal: full dock width minus the margin.
         val margin = marginDp * density
@@ -161,12 +165,8 @@ class NovaDockGlass(context: Context) : ModPack(context) {
     }
 
     private fun navigationBarTop(hotseat: View): Float {
-        val insets = hotseat.rootWindowInsets
-        val navBottom = maxOf(
-            insets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0,
-            insets?.getInsets(WindowInsets.Type.mandatorySystemGestures())?.bottom ?: 0,
-            (MIN_BOTTOM_GAP_DP * hotseat.resources.displayMetrics.density).toInt()
-        )
+        // Nova's dock icons sit inside the gesture area, so only stay off the screen edge.
+        val navBottom = (MIN_BOTTOM_GAP_DP * hotseat.resources.displayMetrics.density).toInt()
         hotseat.getLocationInWindow(location)
         return (hotseat.rootView.height - navBottom - location[1]).toFloat() + hotseat.scrollY
     }
@@ -189,7 +189,8 @@ class NovaDockGlass(context: Context) : ModPack(context) {
     companion object {
         private const val TAG = "NovaGlass"
         private const val MAX_DEPTH = 3
-        private const val MIN_BOTTOM_GAP_DP = 8f
+        private const val MIN_BOTTOM_GAP_DP = 4f
+        private const val MIN_PAD_DP = 4f
         private const val DEFAULT_BLUR = 5
         private const val DEFAULT_TINT = 40
         private const val DEFAULT_CORNER = 28
