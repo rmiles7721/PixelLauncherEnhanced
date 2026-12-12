@@ -1145,20 +1145,23 @@ class BlurPanels(context: Context) : ModPack(context) {
         val shape = target.panelShape()
         // A widget that draws its own shape as a picture (Poweramp's pill, for one) wins over
         // a plain background behind it.
-        val imageCorner = target.imageCornerFraction()?.let { it * minOf(rect.width(), rect.height()) }
+        // Widgets that round themselves by clipping to an outline (Poweramp, via RemoteViews'
+        // outline radius) or by drawing their own shaped picture win over a plain background.
+        val imageCorner = target.clippedCorner(this)
+            ?: target.imageCornerFraction()?.let { it * minOf(rect.width(), rect.height()) }
         if (mContext.packageName == NOVA_LAUNCHER_PACKAGE && shapeLogCount < 12) {
             shapeLogCount++
             val image = (target as? ImageView)?.drawable
             val bg = target.background
             fun Drawable?.describe(): String = when (this) {
                 null -> "null"
-                is GradientDrawable -> "Gradient(shape=$shape radius=$cornerRadius radii=${runCatching { cornerRadii?.joinToString() }.getOrNull()} size=${intrinsicWidth}x$intrinsicHeight)"
+                is GradientDrawable -> "Gradient(shape=${this.shape} radius=$cornerRadius radii=${runCatching { cornerRadii?.joinToString() }.getOrNull()} size=${intrinsicWidth}x$intrinsicHeight)"
                 is android.graphics.drawable.BitmapDrawable -> "Bitmap(${bitmap?.width}x${bitmap?.height} ${bitmap?.config})"
                 is DrawableWrapper -> "${javaClass.simpleName}[${drawable.describe()}]"
                 is LayerDrawable -> "${javaClass.simpleName}[" + (0 until numberOfLayers).joinToString { getDrawable(it).describe() } + "]"
                 else -> "${javaClass.name} ${intrinsicWidth}x$intrinsicHeight"
             }
-            android.util.Log.i("NovaGlass", "widget shape ${target.javaClass.simpleName} ${rect} image=${image.describe()} scale=${(target as? ImageView)?.scaleType} bg=${bg.describe()} imageCorner=$imageCorner")
+            android.util.Log.i("NovaGlass", "widget shape ${target.javaClass.simpleName} ${rect} clip=${target.clipToOutline} outline=${target.outlineCorner()} image=${image.describe()} scale=${(target as? ImageView)?.scaleType} bg=${bg.describe()} imageCorner=$imageCorner")
         }
         val ownRadius = imageCorner ?: shape?.cornerRadius?.takeIf { it > 0f }
         val cornerRadius = ownRadius ?: widgetCornerRadius()
@@ -1219,6 +1222,27 @@ class BlurPanels(context: Context) : ModPack(context) {
         is DrawableContainer -> currentOrNull?.gradientShape()
         is LayerDrawable -> (0 until numberOfLayers).firstNotNullOfOrNull { getDrawable(it)?.gradientShape() }
         else -> null
+    }
+
+    /** Outline corner of [this] or of a parent inside [host] that is about the same size. */
+    private fun View.clippedCorner(host: View): Float? {
+        var view: View? = this
+        while (view != null && view !== host) {
+            if (view.width >= width - 4 && view.height >= height - 4 &&
+                view.width <= width * 1.2f + 8 && view.height <= height * 1.2f + 8
+            ) view.outlineCorner()?.let { return it }
+            view = view.parent as? View
+        }
+        return null
+    }
+
+    /** Corner radius of a view that clips itself to a rounded outline, if it does. */
+    private fun View.outlineCorner(): Float? {
+        if (!clipToOutline) return null
+        val provider = outlineProvider ?: return null
+        val outline = android.graphics.Outline()
+        provider.getOutline(this, outline)
+        return outline.radius.takeIf { it > 0f && !it.isNaN() }
     }
 
     /**
