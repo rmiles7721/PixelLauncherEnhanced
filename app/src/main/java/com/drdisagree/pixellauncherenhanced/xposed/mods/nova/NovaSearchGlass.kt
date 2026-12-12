@@ -96,14 +96,14 @@ class NovaSearchGlass(context: Context) : ModPack(context) {
         val bounds = drawable.bounds
         if (bounds.width() < bounds.height()) return false // vertical bar: leave it to Nova
 
-        val pillHeight = drawable.intField("f11688x") ?: return false
+        val pillHeight = drawable.intField("x") ?: return false
         val inset = drawable.intField("A") ?: 0
         val bitmap = drawable.field("F") as? Bitmap ?: return false
         val shadow = drawable.field("I") as? Bitmap ?: bitmap
         val margin = (bitmap.width - (pillHeight + 20)) / 2f
         val sideGap = (shadow.width - bitmap.width) / 2f
-        val cornerFactor = drawable.field("f11689y")?.field("f11677d") as? Float ?: 1f
-        val fill = drawable.field("f11689y")?.field("f11676c") as? Int ?: Color.BLACK
+        val cornerFactor = drawable.field("y")?.field("d") as? Float ?: 1f
+        val fill = drawable.field("y")?.field("c") as? Int ?: Color.BLACK
 
         val centerY = bounds.exactCenterY()
         rect.set(
@@ -147,15 +147,17 @@ class NovaSearchGlass(context: Context) : ModPack(context) {
         return false
     }
 
-    private fun Any.field(name: String): Any? = runCatching {
+    private fun Any.field(name: String): Any? {
         var type: Class<*>? = javaClass
         while (type != null) {
-            runCatching { return@runCatching type!!.getDeclaredField(name).apply { isAccessible = true }.get(this) }
-                .onSuccess { return it }
-            type = type.superclass
+            try {
+                return type.getDeclaredField(name).apply { isAccessible = true }.get(this)
+            } catch (_: NoSuchFieldException) {
+                type = type.superclass
+            }
         }
-        null
-    }.getOrNull()
+        return null
+    }
 
     private fun Any.intField(name: String): Int? = field(name) as? Int
 

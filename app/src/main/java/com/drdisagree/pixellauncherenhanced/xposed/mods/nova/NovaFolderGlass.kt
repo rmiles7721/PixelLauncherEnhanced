@@ -105,8 +105,8 @@ class NovaFolderGlass(context: Context) : ModPack(context) {
 
     /** Glass in place of the round (or shaped) background behind a folder icon's previews. */
     private fun drawIconGlass(preview: Any, canvas: Canvas): Boolean {
-        if (preview.field("f8295p") != null) return false // drawn by the CellLayout during drag-over
-        val host = preview.field("f8291l") as? View ?: return false
+        if (preview.field("p") != null) return false // drawn by the CellLayout during drag-over
+        val host = preview.field("l") as? View ?: return false
         hosts.add(host)
         val color = (preview.javaClass.getDeclaredMethod("d").apply { isAccessible = true }.invoke(preview) as? Int)
             ?: return false
@@ -118,7 +118,7 @@ class NovaFolderGlass(context: Context) : ModPack(context) {
 
         // Nova's icon shape: shape.E(left, top, radius, path) builds the same outline Nova fills.
         iconPath.reset()
-        val shape = preview.field("f8301v")?.field("f11473a")
+        val shape = preview.field("v")?.field("a")
         val pathMethod = shape?.javaClass?.methods?.firstOrNull {
             it.name == "E" && it.parameterTypes.size == 4 && it.parameterTypes[3] == android.graphics.Path::class.java
         }

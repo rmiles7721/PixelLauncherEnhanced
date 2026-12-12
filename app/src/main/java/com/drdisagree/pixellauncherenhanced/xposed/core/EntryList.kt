@@ -59,6 +59,8 @@ object EntryList {
         com.drdisagree.pixellauncherenhanced.xposed.mods.nova.NovaDockGlass::class.java,
         com.drdisagree.pixellauncherenhanced.xposed.mods.nova.NovaFolderGlass::class.java,
         com.drdisagree.pixellauncherenhanced.xposed.mods.nova.NovaSearchGlass::class.java,
+        com.drdisagree.pixellauncherenhanced.xposed.mods.nova.NovaSettingsEntry::class.java,
+        com.drdisagree.pixellauncherenhanced.xposed.mods.nova.NovaPopupActions::class.java,
         com.drdisagree.pixellauncherenhanced.xposed.mods.BlurPanels::class.java,
     )
 
