@@ -2,6 +2,7 @@ package com.drdisagree.pixellauncherenhanced.xposed.core
 
 import com.drdisagree.pixellauncherenhanced.data.common.Constants.LAUNCHER3_PACKAGE
 import com.drdisagree.pixellauncherenhanced.data.common.Constants.PIXEL_LAUNCHER_PACKAGE
+import com.drdisagree.pixellauncherenhanced.data.common.Constants.NOVA_LAUNCHER_PACKAGE
 import com.drdisagree.pixellauncherenhanced.xposed.mods.AppDrawerMode
 import com.drdisagree.pixellauncherenhanced.xposed.mods.AppDrawerTabs
 import com.drdisagree.pixellauncherenhanced.xposed.mods.DrawerFolders
@@ -53,6 +54,10 @@ import com.drdisagree.pixellauncherenhanced.xposed.mods.WallpaperZoom
 import com.drdisagree.pixellauncherenhanced.xposed.mods.BroadcastHook
 
 object EntryList {
+
+    private val novaModPacks: List<Class<out ModPack>> = listOf(
+        com.drdisagree.pixellauncherenhanced.xposed.mods.nova.NovaDockGlass::class.java,
+    )
 
     private val launcherModPacks: List<Class<out ModPack>> = listOf(
         BroadcastHook::class.java,
@@ -114,6 +119,8 @@ object EntryList {
             LAUNCHER3_PACKAGE -> {
                 modPacks.addAll(launcherModPacks)
             }
+
+            NOVA_LAUNCHER_PACKAGE -> modPacks.addAll(novaModPacks)
         }
 
         return modPacks

@@ -11,6 +11,7 @@ object Constants {
     // System packages
     const val FRAMEWORK_PACKAGE = "android"
     const val PIXEL_LAUNCHER_PACKAGE = "com.google.android.apps.nexuslauncher"
+    const val NOVA_LAUNCHER_PACKAGE = "com.teslacoilsw.launcher"
     const val LAUNCHER3_PACKAGE = "com.android.launcher3"
 
     // Preferences
