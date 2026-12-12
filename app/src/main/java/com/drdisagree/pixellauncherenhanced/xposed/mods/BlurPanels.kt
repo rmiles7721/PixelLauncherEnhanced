@@ -1146,6 +1146,20 @@ class BlurPanels(context: Context) : ModPack(context) {
         // A widget that draws its own shape as a picture (Poweramp's pill, for one) wins over
         // a plain background behind it.
         val imageCorner = target.imageCornerFraction()?.let { it * minOf(rect.width(), rect.height()) }
+        if (mContext.packageName == NOVA_LAUNCHER_PACKAGE && shapeLogCount < 12) {
+            shapeLogCount++
+            val image = (target as? ImageView)?.drawable
+            val bg = target.background
+            fun Drawable?.describe(): String = when (this) {
+                null -> "null"
+                is GradientDrawable -> "Gradient(shape=$shape radius=$cornerRadius radii=${runCatching { cornerRadii?.joinToString() }.getOrNull()} size=${intrinsicWidth}x$intrinsicHeight)"
+                is android.graphics.drawable.BitmapDrawable -> "Bitmap(${bitmap?.width}x${bitmap?.height} ${bitmap?.config})"
+                is DrawableWrapper -> "${javaClass.simpleName}[${drawable.describe()}]"
+                is LayerDrawable -> "${javaClass.simpleName}[" + (0 until numberOfLayers).joinToString { getDrawable(it).describe() } + "]"
+                else -> "${javaClass.name} ${intrinsicWidth}x$intrinsicHeight"
+            }
+            android.util.Log.i("NovaGlass", "widget shape ${target.javaClass.simpleName} ${rect} image=${image.describe()} scale=${(target as? ImageView)?.scaleType} bg=${bg.describe()} imageCorner=$imageCorner")
+        }
         val ownRadius = imageCorner ?: shape?.cornerRadius?.takeIf { it > 0f }
         val cornerRadius = ownRadius ?: widgetCornerRadius()
         val corner = minOf(cornerRadius, minOf(rect.width(), rect.height()) / 2f)
@@ -1555,6 +1569,7 @@ class BlurPanels(context: Context) : ModPack(context) {
     private fun View.panelClear(): Boolean = if (isHotseatSearchBar()) searchGlass else widgetClearBackground
 
     private var novaLogCount = 0
+    private var shapeLogCount = 0
     private val imageCorners = java.util.WeakHashMap<android.graphics.Bitmap, Float>()
     private fun novaLog(message: String) {
         if (mContext.packageName != NOVA_LAUNCHER_PACKAGE || novaLogCount >= 60) return
