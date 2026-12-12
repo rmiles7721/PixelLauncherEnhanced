@@ -1143,10 +1143,13 @@ class BlurPanels(context: Context) : ModPack(context) {
         if (!targetBounds(target, rect, narrow = mask == null || target is AnalogClock)) return
 
         val shape = target.panelShape()
-        val ownRadius = shape?.cornerRadius?.takeIf { it > 0f }
+        // A widget that draws its own shape as a picture (Poweramp's pill, for one) wins over
+        // a plain background behind it.
+        val imageCorner = target.imageCornerFraction()?.let { it * minOf(rect.width(), rect.height()) }
+        val ownRadius = imageCorner ?: shape?.cornerRadius?.takeIf { it > 0f }
         val cornerRadius = ownRadius ?: widgetCornerRadius()
         val corner = minOf(cornerRadius, minOf(rect.width(), rect.height()) / 2f)
-        val cornerRadii = shape?.perCornerRadii(rect)
+        val cornerRadii = (if (imageCorner == null) shape?.perCornerRadii(rect) else null)
             ?: if (ownRadius == null) frameRadii(rect, corner) ?: target.joinedRadii(corner) else null
 
         val layer = if (mask != null) canvas.saveLayer(rect, null) else -1
@@ -1202,6 +1205,40 @@ class BlurPanels(context: Context) : ModPack(context) {
         is DrawableContainer -> currentOrNull?.gradientShape()
         is LayerDrawable -> (0 until numberOfLayers).firstNotNullOfOrNull { getDrawable(it)?.gradientShape() }
         else -> null
+    }
+
+    /**
+     * For an ImageView showing a bitmap with transparent corners, the corner radius as a fraction
+     * of the bitmap's opaque area's shorter side (0.5 for a pill), read from its alpha.
+     */
+    private fun View.imageCornerFraction(): Float? {
+        val bitmap = ((this as? ImageView)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            ?: return null
+        imageCorners[bitmap]?.let { return it.takeIf { f -> f >= 0f } }
+        val fraction = runCatching { bitmap.cornerFraction() }.getOrNull()
+        imageCorners[bitmap] = fraction ?: -1f
+        if (mContext.packageName == NOVA_LAUNCHER_PACKAGE) novaLog("widget image corner ${bitmap.width}x${bitmap.height} -> $fraction")
+        return fraction
+    }
+
+    private fun android.graphics.Bitmap.cornerFraction(): Float? {
+        val source = if (config == android.graphics.Bitmap.Config.HARDWARE) copy(android.graphics.Bitmap.Config.ARGB_8888, false) else this
+        val w = source.width
+        val h = source.height
+        if (w < 8 || h < 8) return null
+        fun opaque(x: Int, y: Int) = (source.getPixel(x, y) ushr 24) > 128
+        // Opaque area: first opaque row down the middle column, first opaque column along the middle row.
+        val top = (0 until h).firstOrNull { opaque(w / 2, it) } ?: return null
+        val bottom = (h - 1 downTo 0).firstOrNull { opaque(w / 2, it) } ?: return null
+        val left = (0 until w).firstOrNull { opaque(it, h / 2) } ?: return null
+        val right = (w - 1 downTo 0).firstOrNull { opaque(it, h / 2) } ?: return null
+        val side = minOf(right - left, bottom - top).toFloat()
+        if (side <= 0f) return null
+        // Along the top edge, the shape starts one corner radius in from the left.
+        val firstOnTop = (left..right).firstOrNull { opaque(it, top) } ?: return null
+        val radius = (firstOnTop - left).toFloat()
+        if (radius < 2f) return null // square corners: not a shaped picture
+        return (radius / side).coerceAtMost(0.5f).let { if (it > 0.42f) 0.5f else it }
     }
 
     private fun View.panelShape(): GradientDrawable? =
@@ -1518,6 +1555,7 @@ class BlurPanels(context: Context) : ModPack(context) {
     private fun View.panelClear(): Boolean = if (isHotseatSearchBar()) searchGlass else widgetClearBackground
 
     private var novaLogCount = 0
+    private val imageCorners = java.util.WeakHashMap<android.graphics.Bitmap, Float>()
     private fun novaLog(message: String) {
         if (mContext.packageName != NOVA_LAUNCHER_PACKAGE || novaLogCount >= 60) return
         novaLogCount++
