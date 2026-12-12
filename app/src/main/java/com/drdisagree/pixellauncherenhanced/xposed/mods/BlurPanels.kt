@@ -1,5 +1,7 @@
 package com.drdisagree.pixellauncherenhanced.xposed.mods
 
+import com.drdisagree.pixellauncherenhanced.data.common.Constants.NOVA_LAUNCHER_PACKAGE
+
 import android.app.Activity
 import android.app.WallpaperColors
 import android.app.WallpaperManager
@@ -425,7 +427,11 @@ class BlurPanels(context: Context) : ModPack(context) {
         widgetHostClass = findClass(
             "com.android.launcher3.widget.LauncherAppWidgetHostView",
             suppressError = true
-        )
+        ) ?: if (mContext.packageName == NOVA_LAUNCHER_PACKAGE) {
+            // Nova 8.1.1's (obfuscated) base class for every widget on the home screen.
+            findClass("h8.l", suppressError = true)
+        } else null
+        android.util.Log.i("NovaGlass", "widget host class: ${widgetHostClass?.name}")
 
         widgetHostClass
             .hookConstructor()

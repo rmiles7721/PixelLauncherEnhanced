@@ -27,6 +27,9 @@ object LauncherUtils {
                 resetBootloopProtectorForPackage(LAUNCHER3_PACKAGE)
                 Shell.cmd("killall $LAUNCHER3_PACKAGE").submit()
             }
+            // Nova Launcher (Nova glass): restart it too, if it's running.
+            resetBootloopProtectorForPackage(com.drdisagree.pixellauncherenhanced.data.common.Constants.NOVA_LAUNCHER_PACKAGE)
+            Shell.cmd("killall ${com.drdisagree.pixellauncherenhanced.data.common.Constants.NOVA_LAUNCHER_PACKAGE}").submit()
         }, 300)
     }
 
