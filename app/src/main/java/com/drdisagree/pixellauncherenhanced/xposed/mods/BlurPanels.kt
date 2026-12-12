@@ -454,6 +454,20 @@ class BlurPanels(context: Context) : ModPack(context) {
             .suppressError()
             .runAfter { param -> (param.thisObject as ViewGroup).onWidgetLayout() }
 
+        if (mContext.packageName == NOVA_LAUNCHER_PACKAGE) {
+            // Nova's app-widget view (h8.j) sets its own background in its constructor, after the
+            // base-class hook above, and declares onLayout itself, so hook it directly.
+            val novaWidget = findClass("h8.j", suppressError = true)
+            novaWidget
+                .hookConstructor()
+                .suppressError()
+                .runAfter { param -> (param.thisObject as ViewGroup).installWidgetPanel() }
+            novaWidget
+                .hookMethod("onLayout")
+                .suppressError()
+                .runAfter { param -> (param.thisObject as ViewGroup).onWidgetLayout() }
+        }
+
         qsbHostClass
             .hookMethod("onLayout")
             .suppressError()
