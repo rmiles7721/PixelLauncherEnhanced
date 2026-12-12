@@ -491,6 +491,7 @@ object WallpaperGlass {
 
         lastCopyPath = path
         enqueueProxyCommand { proxy ->
+            android.util.Log.i("NovaGlass", "copying wallpaper via root proxy")
             lastCopyOutput = proxy.runCommand(
                 "sh -c '$script' 2>&1; [ -f $path ] || nsenter -t 1 -m -- sh -c '$script' 2>&1; ls -lZ $path 2>&1"
             ).joinToString(" / ")

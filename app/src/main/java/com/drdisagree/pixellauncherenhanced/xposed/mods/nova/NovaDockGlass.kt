@@ -28,6 +28,9 @@ class NovaDockGlass(context: Context) : ModPack(context) {
     private val rect = RectF()
     private val bounds = Rect()
     private var logged = false
+    private var lastDrawn: Boolean? = null
+    private var failCount = 0
+    private var logCount = 0
 
     override fun updatePrefs(vararg key: String) {}
 
@@ -75,10 +78,12 @@ class NovaDockGlass(context: Context) : ModPack(context) {
             liquid = true,
             style = GlassStyle.DEFAULT
         )
-        if (!logged) {
-            logged = true
-            Log.i(TAG, "dock glass drawn=$drawn rect=$rect novaBackground=${background != null} ${WallpaperGlass.debugState()}")
+        if (!drawn) failCount++
+        if (logCount < 12 && (drawn != lastDrawn || (!drawn && failCount % 40 == 1))) {
+            logCount++
+            Log.i(TAG, "dock glass drawn=$drawn fails=$failCount rect=$rect novaBackground=${background != null} ${WallpaperGlass.debugState()}")
         }
+        lastDrawn = drawn
     }
 
     companion object {

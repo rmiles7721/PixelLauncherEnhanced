@@ -37,7 +37,7 @@ object RootProxyClient : ServiceConnection {
             executor.execute {
                 try {
                     runnable.run(current)
-                } catch (_: RemoteException) {
+                } catch (e: RemoteException) { android.util.Log.e("NovaGlass", "root proxy command failed", e)
                 }
             }
         } ?: run {
@@ -80,13 +80,15 @@ object RootProxyClient : ServiceConnection {
             val intent = Intent().setComponent(
                 ComponentName(BuildConfig.APPLICATION_ID, "${BuildConfig.APPLICATION_ID}.services.RootProviderProxy")
             )
-            context.bindService(intent, this, Context.BIND_AUTO_CREATE or Context.BIND_ADJUST_WITH_ACTIVITY)
+            val bound = context.bindService(intent, this, Context.BIND_AUTO_CREATE or Context.BIND_ADJUST_WITH_ACTIVITY)
+            android.util.Log.i("NovaGlass", "root proxy bind from ${context.packageName}: $bound")
         } catch (throwable: Throwable) {
             log(this, throwable)
         }
     }
 
     override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+        android.util.Log.i("NovaGlass", "root proxy connected: $name")
         val connected = IRootProviderProxy.Stub.asInterface(service)
         proxy = connected
 
@@ -96,7 +98,7 @@ object RootProxyClient : ServiceConnection {
                 executor.execute {
                     try {
                         runnable.run(connected)
-                    } catch (_: Throwable) {
+                    } catch (e: Throwable) { android.util.Log.e("NovaGlass", "queued root command failed", e)
                     }
                 }
             }
