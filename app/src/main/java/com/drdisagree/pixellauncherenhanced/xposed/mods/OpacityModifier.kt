@@ -23,6 +23,7 @@ import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import androidx.core.graphics.ColorUtils
 import com.drdisagree.pixellauncherenhanced.data.common.Constants.APP_DRAWER_BACKGROUND_OPACITY
+import com.drdisagree.pixellauncherenhanced.data.common.Constants.BATTERY_SAVER_ENABLED
 import com.drdisagree.pixellauncherenhanced.data.common.Constants.DISABLE_RECENTS_LIVE_TILE
 import com.drdisagree.pixellauncherenhanced.data.common.Constants.FOLDER_BACKGROUND
 import com.drdisagree.pixellauncherenhanced.data.common.Constants.FOLDER_BACKGROUND_BLUR
@@ -34,6 +35,7 @@ import com.drdisagree.pixellauncherenhanced.data.glass.GlassStyle
 import com.drdisagree.pixellauncherenhanced.data.glass.GlassTarget
 import com.drdisagree.pixellauncherenhanced.xposed.core.ModPack
 import com.drdisagree.pixellauncherenhanced.xposed.mods.LauncherUtils.Companion.reloadLauncher
+import com.drdisagree.pixellauncherenhanced.xposed.mods.toolkit.BatterySaverHelper
 import com.drdisagree.pixellauncherenhanced.xposed.mods.toolkit.BlurPanel
 import com.drdisagree.pixellauncherenhanced.xposed.mods.toolkit.DragPreviewGlass
 import com.drdisagree.pixellauncherenhanced.xposed.mods.toolkit.FolderFrost
@@ -48,7 +50,6 @@ import com.drdisagree.pixellauncherenhanced.xposed.reflection.getExtraFieldSilen
 import com.drdisagree.pixellauncherenhanced.xposed.reflection.getField
 import com.drdisagree.pixellauncherenhanced.xposed.mods.toolkit.folderPreviewBounds
 import com.drdisagree.pixellauncherenhanced.xposed.reflection.getFieldSilently
-import com.drdisagree.pixellauncherenhanced.xposed.reflection.getStaticFieldSilently
 import com.drdisagree.pixellauncherenhanced.xposed.hook.hookConstructor
 import com.drdisagree.pixellauncherenhanced.xposed.hook.hookMethod
 import com.drdisagree.pixellauncherenhanced.xposed.reflection.setExtraField
@@ -57,9 +58,9 @@ import com.drdisagree.pixellauncherenhanced.xposed.reflection.setFieldSilently
 import com.drdisagree.pixellauncherenhanced.xposed.prefs.XPrefs.Xprefs
 import com.drdisagree.pixellauncherenhanced.xposed.hook.HookParam
 import com.drdisagree.pixellauncherenhanced.xposed.core.LoadedPackage
+import com.drdisagree.pixellauncherenhanced.xposed.core.ModuleRuntime
 import java.lang.ref.WeakReference
-import java.lang.reflect.Method
-import java.util.WeakHashMap
+import java.lang.reflect.Modifier
 
 class OpacityModifier(context: Context) : ModPack(context) {
 
@@ -68,9 +69,6 @@ class OpacityModifier(context: Context) : ModPack(context) {
     private var recentsBackgroundOpacity: Int = -1
     private var disableRecentsLiveTile: Boolean = false
     private var folderBackgroundOpacity: Int = -1
-    private val shapeCorners = WeakHashMap<Any, Pair<Float, Float>>()
-    private val addToPathMethods = HashMap<Class<*>, Method?>()
-    private val folderPaths = WeakHashMap<Any, Pair<Float, Path>>()
     private var folderColorKey: Int? = null
     private var folderColor: Int? = null
     private val folderGlassRect = RectF()
@@ -83,6 +81,7 @@ class OpacityModifier(context: Context) : ModPack(context) {
     private var folderLiquid = false
     private var folderStyle = GlassStyle.DEFAULT
     private var folderPanelStyle = GlassStyle.DEFAULT
+    private var batterySaver = BatterySaverHelper.Config()
     private var folderBlurAnimator: ValueAnimator? = null
     private var folderFrost: FolderFrost? = null
     private val previewRect = RectF()
@@ -98,9 +97,11 @@ class OpacityModifier(context: Context) : ModPack(context) {
             recentsBackgroundOpacity = getSliderInt(RECENTS_BACKGROUND_OPACITY, -1) * 255 / 100
             disableRecentsLiveTile = getBoolean(DISABLE_RECENTS_LIVE_TILE, false)
             val folderBackground = PanelBackground.supported(getString(FOLDER_BACKGROUND, BACKGROUND_OFF))
-            val folderEnabled = folderBackground != BACKGROUND_OFF
+            batterySaver = BatterySaverHelper.readConfig(this)
+            val bsFolders = batterySaver.enabled && batterySaver.folders
+            val folderEnabled = folderBackground != BACKGROUND_OFF && !bsFolders
             folderBackgroundBlur = if (folderEnabled) getSliderInt(FOLDER_BACKGROUND_BLUR, DEFAULT_FOLDER_BLUR) else 0
-            folderLiquid = folderBackground == BACKGROUND_LIQUID
+            folderLiquid = folderBackground == BACKGROUND_LIQUID && !bsFolders
             folderStyle = GlassTarget.FOLDERS.readStyle(this::getSliderInt, this::getInt)
             folderPanelStyle = folderStyle.copy(outlineWidth = 0f)
             folderBackgroundOpacity = if (folderEnabled) {
@@ -108,11 +109,18 @@ class OpacityModifier(context: Context) : ModPack(context) {
             } else -1
         }
 
+        if (BatterySaverHelper.isBatterySaverKey(key.firstOrNull())) {
+            WallpaperGlass.onOffsetsChanged()
+            return
+        }
+
         if (key.firstOrNull() in setOf(FOLDER_BACKGROUND_OPACITY, FOLDER_BACKGROUND)) reloadLauncher(mContext)
         if (key.firstOrNull() in GlassTarget.FOLDERS.styleKeys) WallpaperGlass.onOffsetsChanged()
     }
 
     override fun handleLoadPackage(loadedPackage: LoadedPackage) {
+        BatterySaverHelper.register(mContext) { updatePrefs(BATTERY_SAVER_ENABLED) }
+
         val allAppsStateClass = findClass("com.android.launcher3.uioverrides.states.AllAppsState")
         val overviewStateClass = findClass("com.android.launcher3.uioverrides.states.OverviewState")
         val quickSwitchStateClass =
@@ -313,6 +321,12 @@ class OpacityModifier(context: Context) : ModPack(context) {
                 }
             }
 
+        RECENTS_SCRIM_CALLERS.forEach { (className, methodName) ->
+            findClass(className, suppressError = true)?.declaredMethods
+                ?.filter { it.name == methodName && !Modifier.isAbstract(it.modifiers) }
+                ?.forEach { runCatching { ModuleRuntime.module.deoptimize(it) } }
+        }
+
         hintStateClass
             .hookMethod("getWorkspaceScrimColor")
             .runAfter { param ->
@@ -434,7 +448,10 @@ class OpacityModifier(context: Context) : ModPack(context) {
                 val frost = param.thisObject.getExtraFieldSilently(FOLDER_FROST) as? FolderFrost
                     ?: return@runBefore
                 if (frost.progress <= 0f) return@runBefore
-                if (param.thisObject.getFieldSilently("mFolderIcon")?.getFieldSilently("mBackgroundIsVisible") == true) {
+                val animatingClosed = param.thisObject.getFieldSilently("mIsAnimatingClosed") == true
+                if (!animatingClosed &&
+                    param.thisObject.getFieldSilently("mFolderIcon")?.getFieldSilently("mBackgroundIsVisible") == true
+                ) {
                     return@runBefore
                 }
 
@@ -475,7 +492,7 @@ class OpacityModifier(context: Context) : ModPack(context) {
             .runBefore { param ->
                 val folder = param.args.getOrNull(2) ?: return@runBefore
                 val frost = folder.getExtraFieldSilently(FOLDER_FROST) as? FolderFrost ?: return@runBefore
-                if (folderGlass() && frost.progress > 0f) param.result = null
+                if (folderGlass()) param.result = null
             }
 
         findClass("com.android.launcher3.folder.FolderIcon")
@@ -487,7 +504,7 @@ class OpacityModifier(context: Context) : ModPack(context) {
 
                 val folderIcon = param.thisObject as View
                 if (folderIcon.getFieldSilently("mBackgroundIsVisible") == false || GestureMod.coversFolder(folderIcon)) {
-                    (folderIcon.getExtraFieldSilently(PREVIEW_BLUR) as? BlurPanel)?.markHidden()
+                    (folderIcon.getExtraFieldSilently(PREVIEW_BLUR) as? BlurPanel)?.markHidden(fadeOnRestore = false)
                     return@runBefore
                 }
 
@@ -613,6 +630,13 @@ class OpacityModifier(context: Context) : ModPack(context) {
             }
 
         folderClass
+            .hookMethod("closeComplete")
+            .suppressError()
+            .runAfter {
+                clearFolderBlur()
+            }
+
+        folderClass
             .hookMethod("onDetachedFromWindow")
             .suppressError()
             .runAfter {
@@ -641,33 +665,11 @@ class OpacityModifier(context: Context) : ModPack(context) {
             }
     }
 
-    private fun View.folderShape(): Any? {
-        val themeManager = findClass("com.android.launcher3.graphics.ThemeManager", suppressError = true)
-            ?.getStaticFieldSilently("INSTANCE")
-            ?.callMethodSilently("get", context)
-            ?: return null
-        return themeManager.getFieldSilently("iconState")?.getFieldSilently("folderShape")
-    }
+    private fun View.folderShape(): Any? = FolderShape.themeShape(context)
 
-    private fun Any.cornerRadius(radius: Float): Float {
-        (getFieldSilently("radiusRatio") as? Float)?.let { return radius * it }
-        if (javaClass.simpleName.endsWith("Circle")) return radius
+    private fun Any.cornerRadius(radius: Float): Float = FolderShape.corner(this, radius)
 
-        shapeCorners[this]?.takeIf { it.first == radius }?.let { return it.second }
-        val path = Path()
-        if (!addShapeToPath(path, radius)) return radius
-        val bounds = RectF().also { path.computeBounds(it, true) }
-        if (bounds.isEmpty) return radius
-        return WallpaperGlass.pathCorner(path, bounds).also { shapeCorners[this] = radius to it }
-    }
-
-    private fun Any.folderPath(radius: Float): Path? {
-        folderPaths[this]?.takeIf { it.first == radius }?.let { return it.second }
-        val path = Path()
-        if (!addShapeToPath(path, radius)) return null
-        folderPaths[this] = radius to path
-        return path
-    }
+    private fun Any.folderPath(radius: Float): Path? = FolderShape.path(this, radius)
 
     private fun drawFolderGlass(
         canvas: Canvas,
@@ -732,18 +734,7 @@ class OpacityModifier(context: Context) : ModPack(context) {
         )
     }
 
-    private fun Any.addShapeToPath(path: Path, radius: Float): Boolean {
-        val method = addToPathMethods.getOrPut(javaClass) {
-            javaClass.methods.firstOrNull { method ->
-                val types = method.parameterTypes
-                method.name == "addToPath" && types.size == 4 && types.count { it == Path::class.java } == 1 &&
-                        types.count { it == Float::class.javaPrimitiveType } == 3
-            }
-        } ?: return false
-        val floats = arrayOf(0f, 0f, radius).iterator()
-        val args = method.parameterTypes.map { if (it == Path::class.java) path else floats.next() }
-        return runCatching { method.invoke(this, *args.toTypedArray()) }.isSuccess
-    }
+    private fun Any.addShapeToPath(path: Path, radius: Float): Boolean = FolderShape.addToPath(this, path, radius)
 
     private fun Context.folderBackgroundColor(): Int? {
         val key = System.identityHashCode(resources) * 31 + resources.configuration.hashCode()
@@ -947,6 +938,7 @@ class OpacityModifier(context: Context) : ModPack(context) {
         val base = context.takeIf { folderGlass() }?.folderBackgroundColor()
             ?: background?.getFieldSilently("mBgColor") as? Int
             ?: return null
+        if (batterySaver.enabled && batterySaver.folders) return BatterySaverHelper.plainColor(base)
         val alpha = if (folderBackgroundOpacity >= 0) folderBackgroundOpacity else Color.alpha(base)
         return if (alpha == 0) null else ColorUtils.setAlphaComponent(base, alpha)
     }
@@ -972,7 +964,8 @@ class OpacityModifier(context: Context) : ModPack(context) {
             ?.takeIf { it > 0 }
             ?: DEFAULT_FOLDER_ANIMATION_DURATION
 
-        folderBlurAnimator = ValueAnimator.ofFloat(frosted.progress, target).apply {
+        val endProgress = if (target == 0f) 0.01f else target
+        folderBlurAnimator = ValueAnimator.ofFloat(frosted.progress, endProgress).apply {
             this.duration = duration
             interpolator = source?.interpolator ?: DecelerateInterpolator()
             addUpdateListener { frosted.progress = it.animatedValue as Float }
@@ -981,7 +974,15 @@ class OpacityModifier(context: Context) : ModPack(context) {
                     BlurPanel.refreshAllSoon()
                     if (folderBlurAnimator !== animation) return
                     folderBlurAnimator = null
-                    if (target == 0f) clearFolderBlur() else if (frosted.home) WallpaperGlass.onOffsetsChanged()
+                    if (target == 0f) {
+                        val folder = frosted.let {
+                            // Keep frost alive while Folder is still animating closed; closeComplete clears it.
+                            instance?.get()?.folderFrost === it
+                        }
+                        if (!folder) clearFolderBlur()
+                    } else if (frosted.home) {
+                        WallpaperGlass.onOffsetsChanged()
+                    }
                 }
             })
             start()
@@ -1022,6 +1023,12 @@ class OpacityModifier(context: Context) : ModPack(context) {
 
     companion object {
         private var instance: WeakReference<OpacityModifier>? = null
+
+        private val RECENTS_SCRIM_CALLERS = listOf(
+            "com.android.quickstep.fallback.FallbackRecentsStateController" to "setProperties",
+            "com.android.quickstep.FallbackActivityInterface" to "getOverviewScrimColorForState",
+            "com.android.quickstep.FallbackWindowInterface" to "getOverviewScrimColorForState"
+        )
 
         fun folderFrost(folder: View): FolderFrost? = folder.getExtraFieldSilently(FOLDER_FROST) as? FolderFrost
 

@@ -42,6 +42,8 @@ class FolderFrost(private val host: View) {
     private val inverse = Matrix()
     private var snapshot: RenderNode? = null
     private var baked: Bitmap? = null
+    private var blurredKey = -1
+    private var blurred: Bitmap? = null
     private var frostScale = 1f
     private val lensBounds = RectF()
     private val appliedBounds = RectF()
@@ -119,6 +121,36 @@ class FolderFrost(private val host: View) {
             content.discardDisplayList()
         }
 
+        ensureWallpaperBlur()
+    }
+
+    fun branch(target: View): FolderFrost? {
+        val source = snapshot ?: return null
+        val image = baked
+        return FolderFrost(target).also { part ->
+            part.maxRadius = maxRadius
+            part.backdropRadius = backdropRadius
+            part.backdropTint = backdropTint
+            part.liquid = liquid
+            part.style = style
+            part.home = home
+            part.shapeSize = shapeSize
+            part.frostScale = frostScale
+            part.snapshot = RenderNode(NODE_NAME).apply {
+                setPosition(0, 0, source.width, source.height)
+                pivotX = 0f
+                pivotY = 0f
+                scaleX = source.scaleX
+                scaleY = source.scaleY
+                val canvas = beginRecording(source.width, source.height)
+                if (image != null) canvas.drawBitmap(image, 0f, 0f, null) else canvas.drawRenderNode(source)
+                endRecording()
+            }
+            part.ensureWallpaperBlur()
+        }
+    }
+
+    private fun ensureWallpaperBlur() {
         if (wallpaperBlur == null) {
             wallpaperBlur = host.callMethodSilently("getViewRootImpl")
                 .callMethodSilently("createBackgroundBlurDrawable") as? Drawable
@@ -156,6 +188,30 @@ class FolderFrost(private val host: View) {
     private fun releaseBaked() {
         baked?.recycle()
         baked = null
+        blurred?.recycle()
+        blurred = null
+        blurredKey = -1
+    }
+
+    val snapshotScale: Float
+        get() = frostScale
+
+    fun blurredSnapshot(radius: Float): Bitmap? {
+        val image = baked ?: return null
+        val key = (radius * frostScale).roundToInt()
+        if (key == blurredKey) blurred?.let { return it }
+        val node = RenderNode(BLURRED_NAME).apply {
+            setPosition(0, 0, image.width, image.height)
+            if (key > 0) setRenderEffect(RenderEffect.createBlurEffect(key.toFloat(), key.toFloat(), Shader.TileMode.CLAMP))
+            beginRecording(image.width, image.height).drawBitmap(image, 0f, 0f, null)
+            endRecording()
+        }
+        val result = bake(node, image.width, image.height)
+        node.discardDisplayList()
+        blurred?.recycle()
+        blurred = result
+        blurredKey = if (result != null) key else -1
+        return result
     }
 
     private fun bake(node: RenderNode, width: Int, height: Int): Bitmap? = runCatching {
@@ -386,6 +442,7 @@ class FolderFrost(private val host: View) {
         private const val NODE_NAME = "pleFolderFrost"
         private const val CONTENT_NAME = "pleFolderFrostContent"
         private const val SCALED_NAME = "pleFolderFrostScaled"
+        private const val BLURRED_NAME = "pleFolderFrostBlurred"
         private const val FROST_SCALE = 0.25f
     }
 }

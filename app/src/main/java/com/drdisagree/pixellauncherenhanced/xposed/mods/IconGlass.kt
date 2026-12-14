@@ -28,6 +28,7 @@ import android.view.animation.AnimationUtils
 import android.widget.ImageView
 import androidx.core.graphics.ColorUtils
 import com.drdisagree.pixellauncherenhanced.data.common.Constants.APP_DRAWER_BACKGROUND_OPACITY
+import com.drdisagree.pixellauncherenhanced.data.common.Constants.BATTERY_SAVER_ENABLED
 import com.drdisagree.pixellauncherenhanced.data.common.Constants.FOLDER_BACKGROUND
 import com.drdisagree.pixellauncherenhanced.data.common.Constants.GLASS_PERFORMANCE_MODE
 import com.drdisagree.pixellauncherenhanced.data.common.Constants.ICON_BACKGROUND
@@ -39,6 +40,7 @@ import com.drdisagree.pixellauncherenhanced.data.glass.GlassStyle
 import com.drdisagree.pixellauncherenhanced.data.glass.GlassTarget
 import com.drdisagree.pixellauncherenhanced.xposed.core.ModPack
 import com.drdisagree.pixellauncherenhanced.xposed.mods.LauncherUtils.Companion.reloadLauncher
+import com.drdisagree.pixellauncherenhanced.xposed.mods.toolkit.BatterySaverHelper
 import com.drdisagree.pixellauncherenhanced.xposed.mods.toolkit.DragPreviewGlass
 import com.drdisagree.pixellauncherenhanced.xposed.mods.toolkit.WallpaperGlass
 import com.drdisagree.pixellauncherenhanced.xposed.hook.findClass
@@ -65,6 +67,8 @@ class IconGlass(context: Context) : ModPack(context) {
     private var blurRadius = 0
     private var tintOpacity = DEFAULT_TINT
     private var iconStyle = GlassStyle.DEFAULT
+    private var batterySaver = BatterySaverHelper.Config()
+    private val batterySaverPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val currentHost = ThreadLocal<View?>()
     private val currentDrawable = ThreadLocal<Drawable?>()
     private val glassNodes = WeakHashMap<Drawable, GlassNode>()
@@ -122,6 +126,12 @@ class IconGlass(context: Context) : ModPack(context) {
             iconStyle = GlassTarget.ICONS.readStyle(this::getSliderInt, this::getInt)
             drawerOpacity = getSliderInt(APP_DRAWER_BACKGROUND_OPACITY, -1) * 255 / 100
             WallpaperGlass.performanceMode = getBoolean(GLASS_PERFORMANCE_MODE, false)
+            batterySaver = BatterySaverHelper.readConfig(this)
+        }
+
+        if (BatterySaverHelper.isBatterySaverKey(key.firstOrNull())) {
+            WallpaperGlass.onOffsetsChanged()
+            return
         }
 
         when (key.firstOrNull()) {
@@ -133,6 +143,8 @@ class IconGlass(context: Context) : ModPack(context) {
     }
 
     override fun handleLoadPackage(loadedPackage: LoadedPackage) {
+        BatterySaverHelper.register(mContext) { updatePrefs(BATTERY_SAVER_ENABLED) }
+
         DragPreviewGlass.install()
 
         val allAppsState = findClass("com.android.launcher3.LauncherState", suppressError = true)
@@ -223,6 +235,15 @@ class IconGlass(context: Context) : ModPack(context) {
                 canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
                 canvas.scale(bounds.width() / pathSize, bounds.height() / pathSize)
                 canvas.scale(visibleAreaFactor, visibleAreaFactor, pathSize / 2f, pathSize / 2f)
+                if (batterySaver.enabled && batterySaver.icons) {
+                    canvas.clipPath(path)
+                    batterySaverPaint.color = BatterySaverHelper.plainColor(paint.color, paint.alpha / 255f)
+                    canvas.drawPaint(batterySaverPaint)
+                    canvas.drawBitmap(monoIcon, null, monoBounds, monoPaint)
+                    canvas.restoreToCount(save)
+                    param.result = null
+                    return@runBefore
+                }
                 if (liquid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     WallpaperGlass.drawLiquidShadow(
                         canvas, path, host.resources.displayMetrics.density, paint.alpha / 255f,
@@ -436,6 +457,8 @@ class IconGlass(context: Context) : ModPack(context) {
             }
 
             val drawerIcon = drawerSource()
+            val isFolder = host.folderIconSource() != null
+            val bsActive = batterySaver.enabled && (if (isFolder) batterySaver.folders else batterySaver.icons)
             val shape = lastIconShape?.takeIf { clip != null && !clip.isEmpty }
             if (shape != null) {
                 val shapeBounds = pathBounds(shape.path)
@@ -444,6 +467,13 @@ class IconGlass(context: Context) : ModPack(context) {
                 corner = shapeCorner(shape.path, shapeBounds)
             } else {
                 glassRect.set(rect)
+            }
+            if (bsActive) {
+                val previous = inner.alpha
+                inner.alpha = BatterySaverHelper.plainAlpha(previous)
+                inner.draw(canvas)
+                inner.alpha = previous
+                return
             }
             val shapeSave = shape?.let { canvas.save().also { canvas.concat(shapeMatrix) } }
             val glass = WallpaperGlass.canvasPaint(
@@ -648,7 +678,7 @@ class IconGlass(context: Context) : ModPack(context) {
                 view.glassBlurRadius(), view.samplesHome(), BlurPanels.dockBackdropRadius(view),
                 BlurPanels.dockBackdropTint(view), drawerScrimColor(view),
                 view.openFolder()?.let { OpacityModifier.folderFrost(it)?.progress },
-                if (live) WallpaperGlass.generation else 0, WallpaperGlass.isDepthBlurred, iconStyle, liquid
+                if (live) WallpaperGlass.generation else 0, WallpaperGlass.isDepthBlurred, iconStyle, liquid, batterySaver
             )
         }
 
@@ -900,6 +930,8 @@ class IconGlass(context: Context) : ModPack(context) {
         }
 
         fun drawerGlassTint(host: View): Int? = instance?.get()?.drawerTint(host)
+
+        fun isDrawerView(view: View): Boolean = instance?.get()?.run { view.isInDrawer() } == true
 
         fun drawerBackdropTint(host: View): Int? = instance?.get()?.drawerTint(host, anywhere = true)
 

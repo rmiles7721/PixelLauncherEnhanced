@@ -9,12 +9,14 @@ import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import com.drdisagree.pixellauncherenhanced.data.common.Constants.FIXED_GESTURE_PILL
 import com.drdisagree.pixellauncherenhanced.data.common.Constants.HIDE_GESTURE_PILL
 import com.drdisagree.pixellauncherenhanced.data.common.Constants.HIDE_NAVIGATION_SPACE
 import com.drdisagree.pixellauncherenhanced.xposed.core.ModPack
 import com.drdisagree.pixellauncherenhanced.xposed.mods.LauncherUtils.Companion.restartLauncher
 import com.drdisagree.pixellauncherenhanced.xposed.hook.findClass
 import com.drdisagree.pixellauncherenhanced.xposed.reflection.callMethod
+import com.drdisagree.pixellauncherenhanced.xposed.reflection.callMethodSilently
 import com.drdisagree.pixellauncherenhanced.xposed.reflection.getFieldSilently
 import com.drdisagree.pixellauncherenhanced.xposed.mods.toolkit.hasMethod
 import com.drdisagree.pixellauncherenhanced.xposed.hook.hookConstructor
@@ -28,6 +30,7 @@ class TaskbarHandle(context: Context) : ModPack(context) {
 
     private var mHidePill = false
     private var mHideNavSpace = false
+    private var mFixedPill = false
     private var stashedHandleViewObj: Any? = null
     private var mIsRegionDark: Boolean? = null
     private var taskbarManagerRef: WeakReference<Any>? = null
@@ -44,6 +47,7 @@ class TaskbarHandle(context: Context) : ModPack(context) {
         Xprefs.apply {
             mHidePill = getBoolean(HIDE_GESTURE_PILL, false)
             mHideNavSpace = mHidePill && getBoolean(HIDE_NAVIGATION_SPACE, false)
+            mFixedPill = !mHidePill && getBoolean(FIXED_GESTURE_PILL, false)
         }
 
         when (key.firstOrNull()) {
@@ -87,6 +91,23 @@ class TaskbarHandle(context: Context) : ModPack(context) {
             .hookMethod("updateHandleColor")
             .runBefore { param ->
                 mIsRegionDark = param.args[0] as? Boolean
+            }
+
+        findClass("com.android.quickstep.AbsSwipeUpHandler", suppressError = true)
+            .hookMethod("onRecentsAnimationStart")
+            .suppressError()
+            .runBefore { param ->
+                if (!mFixedPill) return@runBefore
+                param.args.firstOrNull()?.callMethodSilently("detachNavigationBarFromApp", true)
+            }
+
+        findClass("com.android.quickstep.RemoteAnimationTargets", suppressError = true)
+            .hookMethod("getNavBarRemoteAnimationTarget")
+            .suppressError()
+            .runBefore { param ->
+                if (mFixedPill) {
+                    param.result = null
+                }
             }
 
         val taskbarActivityContextClass =
