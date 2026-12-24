@@ -1,10 +1,13 @@
 name: Release Nova Fork
 
-# Push a tag such as v2.1.4-nova2 to build a signed APK and publish it as a release.
-# The tag's message becomes the release notes.
+# Actions tab > Release Nova Fork > Run workflow: builds a signed APK from the chosen
+# branch and publishes it as a release. Notes come from .github/release-notes-nova.md.
 on:
-  push:
-    tags: [ 'v*-nova*' ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, e.g. v2.1.4-nova2'
+        required: true
 
 permissions:
   contents: write
@@ -40,10 +43,8 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag }}
         run: |
-          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
-          git tag -l --format='%(contents)' "$TAG" > /tmp/notes.md
           apk="PLEnhanced-Nova-$TAG.apk"
           cp app/build/outputs/apk/release/*.apk "$apk"
-          gh release create "$TAG" "$apk" --title "PLEnhanced ${TAG#v}" --notes-file /tmp/notes.md --latest
+          gh release create "$TAG" "$apk" --title "PLEnhanced ${TAG#v}" --target "$GITHUB_SHA" --notes-file .github/release-notes-nova.md --latest
