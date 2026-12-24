@@ -110,6 +110,7 @@ class LauncherUtils(context: Context) : ModPack(context) {
                                 param.thisObject
                             )
                     }
+                    captureAppState(param.thisObject as Context)
                 }
         }
     }
@@ -211,6 +212,26 @@ class LauncherUtils(context: Context) : ModPack(context) {
             } else {
                 invariantDeviceProfileInstance.callMethod("onConfigChanged")
             }
+        }
+
+        private fun captureAppState(context: Context) {
+            if (mModel != null && iconCacheInstance != null) return
+            val appState = runCatching {
+                LauncherAppStateClass.callStaticMethod("getInstance", context)
+            }.recoverCatching {
+                LauncherAppStateCompanionClass.callStaticMethod("getInstance", context)
+            }.getOrNull() ?: return
+            if (mModel == null) {
+                mModel = appState.getAnyFieldSilently("mModel", "model")
+            }
+            if (iconCacheInstance == null) {
+                iconCacheInstance = appState.getAnyFieldSilently("mIconCache", "iconCache")
+            }
+        }
+
+        fun launcherModel(context: Context): Any? {
+            if (mModel == null) captureAppState(context)
+            return mModel
         }
 
         fun reloadModel() {
